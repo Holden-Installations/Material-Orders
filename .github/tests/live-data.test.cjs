@@ -59,3 +59,17 @@ test("call-off query explicitly fetches source deliverable and parent board and 
  assert.ok(fragment.includes(C.c.sourceDeliverable));assert.match(fragment,/linked_items\{id name board\{id\} parent_item\{id name board\{id\}\}\}/);
  for(const [board,f] of rules.filter(([b])=>b===B.packages))assert.doesNotMatch(f,/parent_item/);
 });
+
+function blankPlan(c){
+ const o=order(c);o.column_values=o.column_values.filter(f=>![C.o.booking,C.o.supplier,C.o.award,C.o.issued,C.o.value,C.o.status].includes(f.id));
+ o.column_values.push(field(C.o.status,"Planned"),field(C.o.generationKey,"calloff:"+c.id));
+ o.subitems[0].column_values=o.subitems[0].column_values.filter(f=>![C.a.quantity,C.a.rate,C.a.value].includes(f.id));return o;
+}
+test("a planned order may exist before booking, award, quantity, pricing or dates",()=>{
+ const p=pkg("200","Package A"),c=call("1",[p]),o=normalize([p],[c],[booking],[blankPlan(c)]).orders[0];
+ assert.equal(o.status,"Planned");assert.equal(o.generationKey,"calloff:1");assert.equal(o.invalid,false);assert.equal(o.editable,true);assert.equal(o.value,null);assert.equal(o.lines[0].qty,null);assert.equal(o.requirements.length,4);
+});
+test("a planned order with actual issue, receipts or unrelated call-off cannot be edited",()=>{
+ const p=pkg("200","Package A"),c=call("1",[p]);for(const change of [o=>o.column_values.push(field(C.o.issued,"2026-12-16",JSON.stringify({date:"2026-12-16"}))),o=>o.subitems[0].column_values.find(f=>f.id===C.a.received).value='"1"',o=>o.subitems[0].column_values.find(f=>f.id===C.a.calloff).linked_item_ids=["999"]]){
+ const o=blankPlan(c);change(o);const n=normalize([p],[c],[booking],[o]).orders[0];assert.equal(n.invalid,true);assert.equal(n.editable,false);}
+});

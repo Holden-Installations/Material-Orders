@@ -7,7 +7,7 @@ const C=Object.freeze({
  c:{project:"board_relation_mm6xcpxy",sourceDeliverable:"board_relation_mm9gqbee",package:"board_relation_mm5a6htf",packageName:"text_mm5f3m6y",planned:"date_mm5aq6g1",actual:"date_mm6ydb86",issued:"date_mm5a7acv",required:"date_mm5arx27",quantity:"numeric_mm5a3mga",status:"color_mm5fdh5f",doc:"file_mm5fbwx9"},
  b:{budget:"numeric_mm9phjd7"},
  bc:{budget:"numeric_mma2avet",value:"numeric_mm9p27k2",supplier:"board_relation_mm9pdewb",quotes:"long_text_mm9pagq4"},
- o:{project:"board_relation_mma3zjs",booking:"board_relation_mma383pe",supplier:"board_relation_mma311j1",award:"text_mma3v38k",value:"numeric_mma3b9sm",status:"status",issued:"date_mma3ttg5",required:"date4",confirmed:"date_mma3vvp0",document:"file_mma3me27",notes:"long_text_mma3eryy"},
+ o:{project:"board_relation_mma3zjs",generationKey:"text_mma3dx5y",booking:"board_relation_mma383pe",supplier:"board_relation_mma311j1",award:"text_mma3v38k",value:"numeric_mma3b9sm",status:"status",issued:"date_mma3ttg5",required:"date4",confirmed:"date_mma3vvp0",document:"file_mma3me27",notes:"long_text_mma3eryy"},
  a:{calloff:"board_relation_mma3jxsm",quantity:"numeric_mma3cczx",unit:"dropdown_mma3r0qf",rate:"numeric_mma3j9jc",value:"numeric_mma3kn62",received:"numeric_mma39x4g",required:"date0",status:"status"}
 });
 const json=JSON.stringify, sid=x=>String(x??"");
@@ -92,16 +92,47 @@ function normalize(packageRows,callRows,bookingRows,orderRows){
  }
  const projectNames=new Set(projectMap.values());
  const scopes=[];for(const x of bookingRows){rejectInvalid(x,B.bookings);let p=sid(x.group?.title),name=sid(x.name),chs=children(x,B.bookingChildren).map(y=>{const parsed=awards(y);if(parsed.issue)diag.awardIssues++;return {id:sid(y.id),name:y.name,budget:num(y,C.bc.budget),...parsed}});if(!projectNames.has(p))continue;scopes.push({id:sid(x.id),project:p,name:name.startsWith(p+" - ")?name.slice(p.length+3):name,budget:num(x,C.b.budget),children:chs})}
- const orders=[];for(const x of orderRows){rejectInvalid(x,B.orders);const p=getProject(x,C.o.project);let project=p?.name||sid(x.group?.title);if(!projectNames.has(project)){diag.unassignedOrders++;continue}
- const bookingIds=ids(x,C.o.booking),supplierIds=ids(x,C.o.supplier),supplierLinks=links(x,C.o.supplier,B.suppliers),awardId=text(x,C.o.award),scope=scopes.find(s=>s.project===project&&s.children.some(c=>bookingIds.includes(c.id))),sub=scope?.children.find(c=>bookingIds.includes(c.id)),award=sub?.awards.find(a=>a.id===awardId&&supplierIds.includes(a.supplierId));const issues=[];
- if(!p)issues.push("Project link missing");
- if(bookingIds.length!==1||!sub)issues.push("Booking sub-scope link missing or invalid");
- if(supplierIds.length!==1||supplierLinks.length!==1||!award)issues.push("Supplier award not verified");
- const status=text(x,C.o.status)||"Unspecified";if(!["Draft","Issued","Partially Delivered","Delivered","Blocked","Cancelled"].includes(status))issues.push("Order status not set");if(["Issued","Partially Delivered","Delivered"].includes(status)&&!date(x,C.o.issued))issues.push("Actual issue date missing");
- const lines=children(x,B.allocations).map(y=>{const cc=ids(y,C.a.calloff),c=cc.length===1?calloffs.find(c=>c.id===cc[0]&&c.project===project):null,q=num(y,C.a.quantity),rate=num(y,C.a.rate),received=num(y,C.a.received),amount=num(y,C.a.value);if(!c||!c.packageIds.length)issues.push("Allocation call-off link not verified");if(q==null||q<=0||rate==null||received!=null&&received>q)issues.push("Allocation quantity, rate or receipt invalid");if(q!=null&&rate!=null&&(amount==null||round(q*rate)!==round(amount)))issues.push("Allocation value mismatch");return {id:sid(y.id),calloffId:c?.id||null,material:sid(y.name),unit:text(y,C.a.unit),qty:q,rate,received:received??0,value:amount,required:date(y,C.a.required)}});
- if(!lines.length)issues.push("No order allocations");const value=num(x,C.o.value),calc=lines.every(l=>l.qty!=null&&l.rate!=null)?round(lines.reduce((n,l)=>n+round(l.qty*l.rate),0)):null;if(value==null||calc==null||round(value)!==calc)issues.push("Order total not reconciled");
- if(issues.length)diag.orderIssues++;
- orders.push({id:sid(x.id),ref:x.name,project,scopeId:scope?.id||null,subscopeId:sub?.id||null,awardId,supplier:supplierLinks[0]?.name||"",status,issued:date(x,C.o.issued),required:date(x,C.o.required),confirmed:date(x,C.o.confirmed),notes:text(x,C.o.notes),document:files(x,C.o.document).join(", "),lines,value,invalid:issues.length>0,issues:[...new Set(issues)]})}
+ const orders=[];
+ for(const x of orderRows){
+  rejectInvalid(x,B.orders);
+  const p=getProject(x,C.o.project),project=p?.name||sid(x.group?.title),status=text(x,C.o.status)||"Unspecified";
+  if(!projectNames.has(project)){diag.unassignedOrders++;continue}
+  const isPlan=["Planned","Draft"].includes(status),issued=date(x,C.o.issued),required=date(x,C.o.required);
+  const bookingIds=ids(x,C.o.booking),bookingLinks=links(x,C.o.booking,B.bookingChildren),supplierIds=ids(x,C.o.supplier),supplierLinks=links(x,C.o.supplier,B.suppliers),awardId=text(x,C.o.award);
+  const scope=scopes.find(s=>s.project===project&&s.children.some(c=>bookingIds.includes(c.id))),sub=scope?.children.find(c=>bookingIds.includes(c.id));
+  const award=sub?.awards.find(a=>a.id===awardId&&supplierIds.includes(a.supplierId));
+  const structural=[],issues=[],requirements=[];
+  if(!p)structural.push("Project link missing");
+  if(bookingIds.length===0&&isPlan)requirements.push("Booking sub-scope required before issue");
+  else if(bookingIds.length!==1||bookingLinks.length!==1||bookingLinks[0].id!==bookingIds[0]||!sub)structural.push("Booking sub-scope link missing or invalid");
+  if(supplierIds.length===0&&!awardId&&isPlan)requirements.push("Supplier award required before issue");
+  else if(supplierIds.length!==1||supplierLinks.length!==1||!award)structural.push("Supplier award not verified");
+  if(!["Planned","Draft","Issued","Partially Delivered","Delivered","Blocked","Cancelled"].includes(status))structural.push("Order status not set");
+  if(["Issued","Partially Delivered","Delivered"].includes(status)&&!issued)issues.push("Actual issue date missing");
+  if(isPlan&&(issued||text(x,C.o.issued)||val(x,C.o.issued)!=null))structural.push("Unissued order has an issue date");
+  if(isPlan&&!required)requirements.push("Required delivery date not set");
+  const nonempty=(row,id)=>text(row,id)!==""||(val(row,id)!=null&&val(row,id)!=="");
+  const lines=children(x,B.allocations).map(y=>{
+   const cc=ids(y,C.a.calloff),cl=links(y,C.a.calloff,B.calloffs),c=cc.length===1&&cl.length===1&&cl[0].id===cc[0]?calloffs.find(c=>c.id===cc[0]&&c.projectId===p?.id):null,q=num(y,C.a.quantity),rate=num(y,C.a.rate),received=num(y,C.a.received),amount=num(y,C.a.value),unit=text(y,C.a.unit);
+   if(!c||!c.packageIds.length)structural.push("Allocation call-off link not verified");
+   if(isPlan){
+    if(q==null||rate==null||!unit)requirements.push("Complete allocation quantities, rates and units before issue");
+    if((q==null&&nonempty(y,C.a.quantity))||(rate==null&&nonempty(y,C.a.rate)))issues.push("Invalid allocation quantity or rate");
+    if(received!=null&&received!==0||received==null&&nonempty(y,C.a.received))structural.push("Unissued order has receipts or an invalid receipt value");
+   }else if(q==null||rate==null)issues.push("Allocation quantity, rate or receipt invalid");
+   if(q!=null&&q<=0||received!=null&&received>(q??0))issues.push("Allocation quantity, rate or receipt invalid");
+   if(q!=null&&rate!=null&&(amount==null||round(q*rate)!==round(amount)))issues.push("Allocation value mismatch");
+   if(isPlan&&(q==null||rate==null)&&amount!=null)issues.push("Unpriced allocation has a recorded value");
+   return {id:sid(y.id),calloffId:c?.id||null,material:sid(y.name),unit,qty:q,rate,received:received??0,value:amount,required:date(y,C.a.required)};
+  });
+  if(!lines.length)structural.push("No order allocations");
+  if(new Set(lines.map(l=>l.id)).size!==lines.length)structural.push("Duplicate allocation IDs");
+  const value=num(x,C.o.value),calc=lines.length&&lines.every(l=>l.qty!=null&&l.rate!=null)?round(lines.reduce((n,l)=>n+round(l.qty*l.rate),0)):null;
+  if(isPlan&&calc==null){if(value!=null||nonempty(x,C.o.value))issues.push("Unpriced order has a recorded value");}
+  else if(value==null||calc==null||round(value)!==calc)issues.push("Order total not reconciled");
+  const allIssues=[...new Set([...structural,...issues])];if(allIssues.length)diag.orderIssues++;
+  orders.push({id:sid(x.id),ref:x.name,project,projectId:p?.id||null,generationKey:text(x,C.o.generationKey),scopeId:scope?.id||null,subscopeId:sub?.id||null,bookingIds,supplierIds,awardId,supplierId:supplierLinks[0]?.id||null,supplier:supplierLinks[0]?.name||"",status,issued,required,confirmed:date(x,C.o.confirmed),notes:text(x,C.o.notes),document:files(x,C.o.document).join(", "),lines,value,invalid:allIssues.length>0,issues:allIssues,requirements:[...new Set(requirements)],editable:isPlan&&structural.length===0});
+ }
  return {projects:[...new Set([...projectNames,...orders.map(o=>o.project)])].sort(),packages,calloffs,scopes,orders,diagnostics:diag,loadedAt:new Date().toISOString()};
 }
 async function load(api){const result=await Promise.all(rules.map(([board,fragment])=>pages(api,board,fragment)));return normalize(...result)}
