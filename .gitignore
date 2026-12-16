@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+apps.txt
+versions.txt
+features.txt
+rollback/
+deployed/
+deployed.zip
+deployed-builds.txt

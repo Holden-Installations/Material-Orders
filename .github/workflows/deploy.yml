@@ -1,0 +1,38 @@
+name: Material Orders CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: material-orders-production
+  cancel-in-progress: false
+
+jobs:
+  validate-material-orders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test .github/tests/*.test.cjs
+      - run: node .github/tests/validate-static.cjs
+  production:
+    # First deploy to the draft version manually, promote it to live, and enable
+    # this repository variable only once a rollback build exists.
+    if: ${{ vars.MONDAY_PRODUCTION_ENABLED == 'true' }}
+    needs: validate-material-orders
+    uses: Holden-Installations/shared-workflows/.github/workflows/monday-deploy.yml@main
+    with:
+      app_id: '13103504'
+      app_name: 'Material-Orders'
+      multi_folder: true
+    secrets:
+      MONDAY_API_TOKEN: ${{ secrets.MONDAY_API_TOKEN }}
