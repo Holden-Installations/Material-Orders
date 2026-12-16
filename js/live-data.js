@@ -1,10 +1,10 @@
 /* Material Orders v1: authenticated, read-only data adapter. */
 (function(root,factory){const api=factory();if(typeof module==="object"&&module.exports)module.exports=api;else root.MaterialLive=api;})(typeof globalThis==="object"?globalThis:this,function(){
 "use strict";
-const B=Object.freeze({projects:5100469221,packages:5100466592,calloffs:5100466561,bookings:5109239190,bookingChildren:5109239328,suppliers:5100466671,orders:5109882295,allocations:5110333569});
+const B=Object.freeze({projects:5100469221,packages:5100466592,deliverables:5100466841,calloffs:5100466561,bookings:5109239190,bookingChildren:5109239328,suppliers:5100466671,orders:5109882295,allocations:5110333569});
 const C=Object.freeze({
  p:{project:"board_relation_mm5a2qa2",site:"date_mm5af4y1",calloffs:"board_relation_mm5xr73n"},
- c:{project:"board_relation_mm6xcpxy",package:"board_relation_mm5a6htf",packageName:"text_mm5f3m6y",planned:"date_mm5aq6g1",actual:"date_mm6ydb86",issued:"date_mm5a7acv",required:"date_mm5arx27",quantity:"numeric_mm5a3mga",status:"color_mm5fdh5f",doc:"file_mm5fbwx9"},
+ c:{project:"board_relation_mm6xcpxy",sourceDeliverable:"board_relation_mm9gqbee",package:"board_relation_mm5a6htf",packageName:"text_mm5f3m6y",planned:"date_mm5aq6g1",actual:"date_mm6ydb86",issued:"date_mm5a7acv",required:"date_mm5arx27",quantity:"numeric_mm5a3mga",status:"color_mm5fdh5f",doc:"file_mm5fbwx9"},
  b:{budget:"numeric_mm9phjd7"},
  bc:{budget:"numeric_mma2avet",value:"numeric_mm9p27k2",supplier:"board_relation_mm9pdewb",quotes:"long_text_mm9pagq4"},
  o:{project:"board_relation_mma3zjs",booking:"board_relation_mma383pe",supplier:"board_relation_mma311j1",award:"text_mma3v38k",value:"numeric_mma3b9sm",status:"status",issued:"date_mma3ttg5",required:"date4",confirmed:"date_mma3vvp0",document:"file_mma3me27",notes:"long_text_mma3eryy"},
@@ -24,10 +24,11 @@ const norm=s=>String(s??"").trim().toLowerCase();
 const round=n=>Math.round((n+Number.EPSILON)*100)/100;
 const fields="id name board{id} group{id title}";
 const columnFields="id text value ... on BoardRelationValue {linked_item_ids linked_items{id name board{id}}} ... on FileValue {files{__typename ... on FileAssetValue{name}}}";
-const cols=m=>`column_values(ids:${json(Object.values(m))}) { ${columnFields} }`;
+// Source deliverables are subitems. Read their parent item only on call-off queries.
+const cols=(m,includeParent=false)=>`column_values(ids:${json(Object.values(m))}) { ${includeParent?columnFields.replace("linked_items{id name board{id}}","linked_items{id name board{id} parent_item{id name board{id}}}"):columnFields} }`;
 const rules=[
  [B.packages,`${fields} ${cols(C.p)}`],
- [B.calloffs,`${fields} ${cols(C.c)}`],
+ [B.calloffs,`${fields} ${cols(C.c,true)}`],
  [B.bookings,`${fields} ${cols(C.b)} subitems{id name board{id} parent_item{id} ${cols(C.bc)}}`],
  [B.orders,`${fields} ${cols(C.o)} subitems{id name board{id} parent_item{id} ${cols(C.a)}}`]
 ];
@@ -48,11 +49,47 @@ function awards(item){
  return {awards:a.map(q=>({id:sid(q.id),supplierId:sid(q.supplierId),supplier:sid(q.supplierName),agreed:Number(q.agreedValue)})),issue:""};
  }catch{return {awards:[],issue:"Award metadata and supplier links require reconciliation"}}
 }
+// A design deliverable is the authoritative origin of a call-off. Resolve its
+// actual parent package by ID, never by its descriptive name. The older direct
+// and reverse relations can corroborate the source, but must not contradict it.
+function resolveCalloffPackage(item,projectId,packages){
+ const result={packageIds:[],possiblePackageId:null,sourceDeliverableId:null,packageLinkSource:null,linkConflict:false};
+ const conflict=()=>({...result,linkConflict:true});
+ const source=col(item,C.c.sourceDeliverable);
+ const sourceIds=source.linked_item_ids, sourceItems=source.linked_items;
+ const direct=[...new Set([...ids(item,C.c.package),...packages.filter(p=>p.calloffIds.includes(sid(item.id))).map(p=>p.id)])];
+ const inProject=id=>packages.some(p=>p.id===id&&p.projectId===projectId);
+ if(direct.length>1||direct.some(id=>!inProject(id)))return conflict();
+ // Incomplete or unauthorised relation payloads are not treated as empty.
+ if(!Array.isArray(sourceIds)||!Array.isArray(sourceItems))return conflict();
+ if(sourceIds.length||sourceItems.length){
+  if(sourceIds.length!==1||sourceItems.length!==1)return conflict();
+  const d=sourceItems[0],deliverableId=sid(sourceIds[0]),parentId=sid(d?.parent_item?.id);
+  if(!deliverableId||deliverableId!==sid(d?.id)||sid(d?.board?.id)!==sid(B.deliverables)||!parentId||sid(d?.parent_item?.board?.id)!==sid(B.packages)||!inProject(parentId))return conflict();
+  result.sourceDeliverableId=deliverableId;
+  if(direct.length&&direct[0]!==parentId)return conflict();
+  return {...result,packageIds:[parentId],packageLinkSource:"source-deliverable"};
+ }
+ // An explicitly empty source can still have a verified legacy relationship.
+ if(direct.length===1)return {...result,packageIds:direct,packageLinkSource:"direct"};
+ // Text is a review candidate only, never a verified relationship.
+ const recorded=norm(text(item,C.c.packageName));
+ const candidates=recorded?packages.filter(p=>p.projectId===projectId&&norm(p.name)===recorded):[];
+ if(candidates.length===1)result.possiblePackageId=candidates[0].id;
+ return result;
+}
 function normalize(packageRows,callRows,bookingRows,orderRows){
  const projectMap=new Map(),diag={unassignedPackages:0,unassignedCalloffs:0,unassignedOrders:0,awardIssues:0,orderIssues:0};
  function getProject(item,id){const p=links(item,id,B.projects);if(p.length!==1||ids(item,id).length!==1)return null;projectMap.set(p[0].id,p[0].name);return p[0]}
  const packages=[];for(const x of packageRows){rejectInvalid(x,B.packages);let p=getProject(x,C.p.project);if(!p){diag.unassignedPackages++;continue}packages.push({id:sid(x.id),name:x.name,project:p.name,projectId:p.id,site:date(x,C.p.site),calloffIds:ids(x,C.p.calloffs),scopeId:null})}
- const calloffs=[];for(const x of callRows){rejectInvalid(x,B.calloffs);let p=getProject(x,C.c.project);if(!p){diag.unassignedCalloffs++;continue}let candidates=packages.filter(y=>y.projectId===p.id&&norm(y.name)===norm(text(x,C.c.packageName)));let rawDirect=[...new Set([...ids(x,C.c.package),...packages.filter(y=>y.calloffIds.includes(sid(x.id))).map(y=>y.id)])];let matching=rawDirect.filter(id=>packages.some(y=>y.id===id&&y.projectId===p.id));let conflict=rawDirect.length!==matching.length||matching.length>1;let direct=conflict?[]:matching;calloffs.push({id:sid(x.id),ref:x.name,project:p.name,projectId:p.id,packageIds:direct,possiblePackageId:!direct.length&&!conflict&&candidates.length===1?candidates[0].id:null,sourcePackage:text(x,C.c.packageName),planned:date(x,C.c.planned),issued:date(x,C.c.actual)||date(x,C.c.issued),required:date(x,C.c.required),qty:num(x,C.c.quantity),status:text(x,C.c.status),hasDocument:files(x,C.c.doc).length>0,linkConflict:conflict})}
+ const calloffs=[];
+ for(const x of callRows){
+  rejectInvalid(x,B.calloffs);
+  const p=getProject(x,C.c.project);
+  if(!p){diag.unassignedCalloffs++;continue}
+  const link=resolveCalloffPackage(x,p.id,packages);
+  calloffs.push({id:sid(x.id),ref:x.name,project:p.name,projectId:p.id,packageIds:link.packageIds,possiblePackageId:link.possiblePackageId,sourcePackage:text(x,C.c.packageName),sourceDeliverableId:link.sourceDeliverableId,packageLinkSource:link.packageLinkSource,planned:date(x,C.c.planned),issued:date(x,C.c.actual)||date(x,C.c.issued),required:date(x,C.c.required),qty:num(x,C.c.quantity),status:text(x,C.c.status),hasDocument:files(x,C.c.doc).length>0,linkConflict:link.linkConflict});
+ }
  const projectNames=new Set(projectMap.values());
  const scopes=[];for(const x of bookingRows){rejectInvalid(x,B.bookings);let p=sid(x.group?.title),name=sid(x.name),chs=children(x,B.bookingChildren).map(y=>{const parsed=awards(y);if(parsed.issue)diag.awardIssues++;return {id:sid(y.id),name:y.name,budget:num(y,C.bc.budget),...parsed}});if(!projectNames.has(p))continue;scopes.push({id:sid(x.id),project:p,name:name.startsWith(p+" - ")?name.slice(p.length+3):name,budget:num(x,C.b.budget),children:chs})}
  const orders=[];for(const x of orderRows){rejectInvalid(x,B.orders);const p=getProject(x,C.o.project);let project=p?.name||sid(x.group?.title);if(!projectNames.has(project)){diag.unassignedOrders++;continue}
