@@ -1,9 +1,17 @@
 # Material Orders
 
-Holden's custom board view. Version 1 is **read-only in the monday.com host**. It retrieves packages, call-offs, booking orders and material orders using the authenticated monday SDK. The demo mode uses synthetic data and makes no live writes.
+Holden's custom material order board view. It retrieves packages, call-offs, booking orders and material orders using the authenticated monday SDK. Existing structurally verified Planned and Draft orders can be prepared using the allowlisted planning editor. Demo mode uses synthetic data and makes no live writes.
 
 App ID: 13103504. Initial draft version: 21750471. Host board: 5109882295.
 The app refuses live loading on any other board. It does not contain project records, credentials, personal contact data, or API tokens.
+
+## Material order register
+
+Orders opens by default. The project-specific summary shows valid planned/draft orders, orders awaiting booking allocation, verified issued orders (including deliveries), and committed value. Search matches order and call-off references, material, package, booking scope/sub-scope and supplier. Filters include booking allocation, missing supplier award, unpriced plans, reconciliation and lifecycle statuses.
+
+Select any row or its order reference using the keyboard to open the existing planning editor for an editable order, or the details drawer for other orders. Package schedule remains available as a separate tab. Demo access is available in the footer.
+
+Planning edits retain the existing fresh-read, write-allowlist and post-save verification safeguards. Live splitting, consolidation, order creation, issuance and receipts are not enabled by this interface change.
 
 ## Initial setup
 
