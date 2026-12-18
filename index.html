@@ -18,14 +18,15 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--canvas)}
-button,input,select{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;transition:background .12s,border-color .12s}
 button:disabled{cursor:not-allowed;opacity:.55}
-button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input,select{width:100%;min-width:0;height:40px;border:1px solid #d6dde7;border-radius:8px;background:#fff;padding:0 12px}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0;vertical-align:middle;flex-shrink:0}
 input[type=file]{height:auto;padding:8px;max-width:100%}
 input[type=number]{font-variant-numeric:tabular-nums}
+textarea{width:100%;min-width:0;min-height:60px;padding:9px 12px;line-height:1.45;border:1px solid #d6dde7;border-radius:8px;resize:vertical;background:#fff}
 a{color:inherit}
 .icon{width:17px;height:17px;display:inline-flex;vertical-align:middle;flex-shrink:0}
 .icon svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
@@ -79,6 +80,25 @@ thead th{font-size:11px;letter-spacing:.01em;color:#58667a;font-weight:650;backg
 tbody td{padding:15px 14px;border-bottom:1px solid #e6e9ef;vertical-align:middle}
 tbody tr:last-child>td{border-bottom:0}
 .package-row:hover td,.order-row:hover td{background:#f8fafd}
+.orders-table{table-layout:fixed;min-width:880px!important}
+.orders-table th:nth-child(1){width:20%}.orders-table th:nth-child(2){width:18%}.orders-table th:nth-child(3){width:18%}.orders-table th:nth-child(4){width:12%}.orders-table th:nth-child(5){width:11%}.orders-table th:nth-child(6){width:10%}.orders-table th:nth-child(7){width:11%}
+.orders-table th{padding:10px 12px;white-space:normal;line-height:1.35}
+.orders-table td{padding:10px 12px;line-height:1.45;overflow-wrap:anywhere}
+.orders-table td.end{white-space:normal}
+.order-row{cursor:pointer}
+.order-link{display:block;text-align:left;width:100%;border:0;background:transparent;padding:0;color:var(--ink);font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.order-link:hover,.order-row:focus-within .order-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.order-row:focus-within td{background:#f0f6ff}
+.material-name,.booking-name{font-weight:600;line-height:1.4}
+.preparation{margin-top:5px;color:var(--amber);font-size:11px;line-height:1.35}
+.orders-table .status{white-space:normal}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.section-heading .section-title{margin:0}
+.plan-section{padding:14px;margin-bottom:12px}
+.plan-section .fields{gap:10px}
+.plan-section .field input,.plan-section select{height:38px}
+.footer .btn{min-height:30px;font-size:12px;padding:5px 8px}
+
 .package-row td:first-child{padding-left:14px;padding-right:2px}
 .package-row.expanded td{background:#f6f8fc}
 .package-title{font-size:14px;font-weight:720;line-height:1.35;min-width:175px;max-width:360px;overflow-wrap:anywhere}
@@ -147,20 +167,19 @@ tbody tr:last-child>td{border-bottom:0}
     <h1>Material Orders</h1>
     <div class="header-controls">
       <div class="projectfield"><label class="sr-only" for="project">Project</label><select id="project"></select></div>
-      <div class="search"><span class="icon" id="search-icon"></span><input type="search" id="search" placeholder="Search packages or call-offs" aria-label="Search"></div>
+      <div class="search"><span class="icon" id="search-icon"></span><input type="search" id="search" placeholder="Search orders, materials or suppliers" aria-label="Search"></div>
       <button class="btn" id="reload" type="button" aria-label="Refresh live board data">Refresh</button>
-      <button class="btn" id="mode" type="button">Try demo</button>
     </div>
   </header>
   <section class="metrics" id="metrics" aria-label="Procurement summary"></section>
   <div id="notice"></div>
   <div class="list-head">
-    <nav class="tabs" aria-label="Material order views"><button id="tab-packages" class="tab active" aria-current="page">Package schedule</button><button id="tab-orders" class="tab">Orders</button></nav>
+    <nav class="tabs" aria-label="Material order views"><button id="tab-orders" class="tab active" aria-current="page">Orders</button><button id="tab-packages" class="tab">Package schedule</button></nav>
     <div class="list-actions"><select id="filter" aria-label="Filter records"></select><button id="expand-all" class="btn small"><span id="expand-icon" class="icon"></span> Expand all</button></div>
   </div>
   <span id="result-count" class="count" role="status"></span>
   <section class="table-panel" aria-label="Procurement records"><div class="table-wrap" id="records"></div></section>
-  <footer class="footer"><div class="source"><span id="source-label" role="status">Connecting to monday.com</span></div></footer>
+  <footer class="footer"><div class="source"><span id="source-label" role="status">Connecting to monday.com</span></div><button class="btn ghost small" id="mode" type="button">Try demo</button></footer>
 </main>
 <div class="selection" id="selection" hidden><div><strong id="selection-title"></strong><p class="subtext" id="selection-sub" style="margin:3px 0 0"></p></div><div class="selection-actions"><button class="btn ghost small" id="clear-selection">Clear</button><button class="btn primary" id="build-order">Create order</button></div></div>
 <dialog class="drawer" id="drawer" aria-labelledby="drawer-title"><div class="drawer-inner"><div class="drawer-header"><div><h2 id="drawer-title"></h2><p id="drawer-subtitle"></p></div><button class="btn iconbtn ghost" aria-label="Close dialog" id="close-drawer">×</button></div><div class="drawer-body" id="drawer-body"></div><div class="drawer-footer" id="drawer-footer"></div></div></dialog>

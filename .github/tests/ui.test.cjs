@@ -14,3 +14,41 @@ test("live planned order can be prepared without booking and does not expose iss
  run(`setMode(false);liveStatus="ready";applyLive({projects:["Sample X"],packages:[{id:"200",name:"Sample X - Area",project:"Sample X"}],calloffs:[{id:"1",ref:"Call-off 1",project:"Sample X",packageIds:["200"],qty:null}],scopes:[],orders:[{id:"400",project:"Sample X",projectId:"100",ref:"MO-1",status:"Planned",editable:true,invalid:false,requirements:["Booking sub-scope required before issue"],issued:null,generationKey:"calloff:1",bookingIds:[],supplierIds:[],scopeId:null,subscopeId:null,awardId:"",supplierId:null,required:null,confirmed:null,notes:"",document:"",value:null,lines:[{id:"401",calloffId:"1",material:"Panels",qty:null,rate:null,unit:"",value:null,received:0,required:null}]}],diagnostics:{}});setView("orders");openOrder("400")`);
  assert.match(el("drawer-footer").innerHTML,/Edit plan/);assert.doesNotMatch(el("drawer-footer").innerHTML,/issue-order/);run("openPlanEditor()");assert.match(el("drawer-body").innerHTML,/Awaiting booking order/);assert.match(el("drawer-body").innerHTML,/Quantity/);assert.match(el("drawer-footer").innerHTML,/Save plan/);assert.equal(el("save-plan").disabled,false);run('planEditor.form.lines[0].qty="10";planEditor.form.lines[0].rate="3.25";updatePlanEditor()');assert.equal(el("plan-total").textContent,"€32.50");run('planEditor.form.lines[0].qty="-1";updatePlanEditor()');assert.equal(el("save-plan").disabled,true);
 });
+
+test("orders are the default view; commercial summary and search filters use live order data",()=>{
+ const {run,el}=harness();
+ run(`setMode(false);liveStatus="ready";applyLive({projects:["Project 1"],packages:[{id:"p",name:"Project 1 - Area A",project:"Project 1"}],calloffs:[{id:"c",ref:"BQ-001",project:"Project 1",packageIds:["p"]}],scopes:[{id:"s",name:"Whitewall",project:"Project 1",children:[{id:"sub",name:"Flashings",awards:[]}]}],orders:[
+  {id:"1",ref:"MO-10",project:"Project 1",status:"Planned",scopeId:null,subscopeId:null,awardId:"",supplier:"",invalid:false,lines:[{calloffId:"c",material:"Panels — BQ-001",qty:null,rate:null}],value:null},
+  {id:"2",ref:"MO-2",project:"Project 1",status:"Planned",scopeId:"s",subscopeId:"sub",awardId:"",supplier:"",invalid:false,lines:[{calloffId:"c",material:"Flashings",qty:null,rate:null}],value:null},
+  {id:"3",ref:"MO-3",project:"Project 1",status:"Issued",scopeId:"s",subscopeId:"sub",awardId:"award",supplier:"Supplier One",invalid:false,lines:[{calloffId:"c",material:"Flashings",qty:2,rate:10}],value:20},
+  {id:"4",ref:"MO-4",project:"Project 1",status:"Issued",supplier:"",invalid:true,lines:[],value:900,issues:["Invalid"]}
+ ],diagnostics:{}})`);
+ assert.equal(run("view"),"orders");
+ assert.match(el("metrics").innerHTML,/Awaiting booking allocation/);
+ assert.match(el("metrics").innerHTML,/€20\.00/);
+ assert.doesNotMatch(el("metrics").innerHTML,/€920/);
+ assert.match(el("records").innerHTML,/Not allocated/);
+ assert.doesNotMatch(el("records").innerHTML,/Panels — BQ-001/);
+ assert.doesNotMatch(el("records").innerHTML,/>Details/);
+ assert.equal(run('visibleOrders()[0].ref'),"MO-2");
+ for(const [f,n] of [["booking",1],["award",1],["unpriced",2],["review",1],["Issued",1]]){run('filter='+JSON.stringify(f));assert.equal(run("visibleOrders().length"),n)}
+ run('filter="all";query="whitewall flashings"');assert.equal(run("visibleOrders().length"),2);
+ run('query="BQ-001 panels"');assert.equal(run("visibleOrders().length"),1);
+ run('query="no match";renderRecords()');assert.match(el("records").innerHTML,/No matching orders/);
+ run('setView("packages")');assert.match(el("metrics").innerHTML,/Issued call-offs/);
+});
+
+test("register opens writable planned orders directly in editor and preserves read-only order details",()=>{
+ const {run,el}=harness();
+ run(`setMode(false);liveStatus="ready";applyLive({projects:["Project 1"],packages:[{id:"200",name:"Project 1 - Walls",project:"Project 1"}],calloffs:[{id:"1",ref:"CO-1",project:"Project 1",packageIds:["200"]}],scopes:[{id:"s",name:"Whitewall",project:"Project 1",children:[{id:"300",name:"Panels",awards:[]}]}],orders:[
+ {id:"400",project:"Project 1",projectId:"100",ref:"MO-1",status:"Planned",editable:true,invalid:false,requirements:[],issued:null,generationKey:"calloff:1",bookingIds:["300"],supplierIds:[],scopeId:"s",subscopeId:"300",awardId:"",supplierId:null,required:null,confirmed:null,notes:"",document:"",value:null,lines:[{id:"401",calloffId:"1",material:"Panels — CO-1",qty:null,rate:null,unit:"",value:null,received:0,required:null}]},
+ {id:"500",project:"Project 1",ref:"MO-2",status:"Delivered",editable:false,invalid:false,supplier:"Supplier",lines:[{calloffId:"1",material:"Panels",qty:4,rate:2,received:4,unit:"ea"}],value:8}
+ ],diagnostics:{}});openRegisterOrder("400")`);
+ assert.equal(run("planEditor.baseline.id"),"400");
+ assert.match(el("drawer-body").innerHTML,/No supplier award recorded/);
+ assert.match(el("drawer-footer").innerHTML,/Cancel edits/);
+ assert.doesNotMatch(el("drawer-footer").innerHTML,/issue-order/);
+ run('closeDrawer();openRegisterOrder("500")');
+ assert.equal(run("planEditor"),null);
+ assert.doesNotMatch(el("drawer-footer").innerHTML,/Save plan|Edit plan|issue-order/);
+});
